@@ -1699,7 +1699,7 @@ try {
 if (!/^\d{5}$/.test(P.id)) P.id = String(10000 + Math.random() * 90000 | 0);
 const ST = () => { if (!P.set || !P.set.ok_) P.set = Object.assign({ok_: 1}, SD, P.set || {}); return P.set; };
 
-let DB = null, UID = null, svTm = null;
+let DB = null, UID = null, svTm = null, dbSettingsApplied = false;
 let FB_STATE = 'connecting', FB_ERR = '', fbPromise = null;
 
 function setFbUI(state, detail) {
@@ -1722,6 +1722,7 @@ function explainFbError(e) {
   if (code.includes('operation-not-allowed')) return 'В Firebase не включён анонимный вход: Authentication → Sign-in method → Anonymous → Enable.';
   if (code.includes('unauthorized-domain')) return 'Домен ' + location.hostname + ' не добавлен в Firebase → Authentication → Settings → Authorized domains.';
   if (code.includes('permission-denied')) return 'Отказано в доступе к Firestore. Проверьте опубликованные правила безопасности.';
+  if (code.includes('unavailable')) return 'Вход выполнен, но нет связи с базой Firestore (unavailable). Проверьте Wi-Fi/VPN, отключите AdBlock/Частный DNS и убедитесь, что база (default) активна.';
   if (code.includes('network-request-failed')) return 'Нет соединения с сервером Firebase. Проверьте интернет или VPN.';
   return 'Ошибка подключения: ' + (code || (e && e.message) || 'неизвестная ошибка');
 }
@@ -1763,6 +1764,12 @@ function initFirebase() {
       const cred = await firebase.auth().signInAnonymously();
       UID = cred.user.uid;
       DB = firebase.firestore();
+      if (!dbSettingsApplied) {
+        try { DB.settings({ experimentalForceLongPolling: true, useFetchStreams: false }); }
+        catch (e) { try { DB.settings({ experimentalForceLongPolling: true }); } catch (e2) {} }
+        dbSettingsApplied = true;
+      }
+      try { await DB.enableNetwork(); } catch (e) {}
       const prof = await DB.collection('data/users/' + UID).doc('profile').get();
       if (prof.exists) {
         const remote = JSON.parse(JSON.stringify(prof.data()));
